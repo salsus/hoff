@@ -1,35 +1,35 @@
 hoff
 ====
 
-Code and how-to notes written by Sara "Hoff" Hoffman ([Salsus Designs](https://github.com/salsus)) for Google Tag Manager, Google Analytics 4, Data Studio and the nonprofit platforms they sit on top of.
+This is stuff I've written. Mostly Google Tag Manager, GA4 and Data Studio, plus a bunch of older Convio Luminate Online and Engaging Networks code from my nonprofit days.
 
-Everything here is meant to be copied and adapted. Some older files started on a specific organization's site, but current client work lives elsewhere.
+Take what's useful and tweak it for your site. Some older files started out on a specific organization's site; current client work doesn't live here.
 
 ## What's in here
 
-| Folder | What it is | Status |
+| Folder | What it is | Still good? |
 |---|---|---|
-| [`ga4-gtm-template-builder/`](ga4-gtm-template-builder/) | Apps Script that fills the GA4/GTM Configuration Template (a Google Sheet) from a live GTM container and GA4 property. Read-only against GA4 and GTM. | Current |
-| [`looker-studio-snippets/`](looker-studio-snippets/) | Data Studio calculated field formulas for GA4 data: referrer cleanup, URL normalization, device and screen size grouping, video completion, time on page. | Current |
-| [`gtm/`](gtm/) | GTM tags, listeners and dataLayer examples: GA4 ecommerce purchase, internal promotions, "which feature was used first" (navigation vs search), a task completion survey invite, and two starter container exports. | Mixed; some files are from the Universal Analytics era |
-| [`consent/`](consent/) | Console script to inspect what OneTrust is doing on a page. | Current |
-| [`screamingfrog/`](screamingfrog/) | Screaming Frog custom JavaScript extraction to crawl a site and read its dataLayer. | Current |
-| [`convio/`](convio/) | Blackbaud Luminate Online (formerly Convio): ecommerce dataLayer for donations and ticketed events, plus fixes for self-referral traffic. | GA4 dataLayer file is current; the rest is Universal Analytics |
-| [`en/`](en/) | Engaging Networks: reads the page's `pageJson` to send donation and transaction data to the dataLayer. | GA4 file is current; the rest is Universal Analytics |
-| [`macros/`](macros/) | iMacros (`.iim`) browser scripts that automated repetitive Luminate Online admin and QA work. | Archive |
+| [`ga4-gtm-template-builder/`](ga4-gtm-template-builder/) | Apps Script that fills my GA4/GTM Configuration Template (a Google Sheet) from a live GTM container and GA4 property. Only reads from GA4 and GTM; the only thing it writes to is the sheet. | Yes |
+| [`looker-studio-snippets/`](looker-studio-snippets/) | Data Studio calculated fields for GA4: referrer cleanup, URL normalization, device and screen size buckets, video completion, time on page. | Yes |
+| [`gtm/`](gtm/) | Tags, listeners and dataLayer examples: GA4 purchase, internal promotions, "did they use the nav or search first," a survey invite, and a couple of starter container exports. | Mixed. Some of it is Universal Analytics |
+| [`consent/`](consent/) | Paste-in-the-console script to see what OneTrust is up to on a page. | Yes |
+| [`screamingfrog/`](screamingfrog/) | Crawl a site with Screaming Frog and pull out its dataLayer. | Yes |
+| [`convio/`](convio/) | Luminate Online (formerly Convio): ecommerce dataLayer for donations and ticketed events, plus self-referral fixes. | The GA4 dataLayer file is. The rest is Universal Analytics |
+| [`en/`](en/) | Engaging Networks: grabs donation details from `pageJson` and sends them to the dataLayer. | The GA4 file is. The rest is Universal Analytics |
+| [`macros/`](macros/) | iMacros scripts I used to automate boring Luminate Online admin and QA clicking. | Archive. Kept for nostalgia |
 
-Folders with more detail have their own README.
+Folders with more going on have their own README.
 
-## Conventions
+## How I write GTM code
 
-New code follows these; older files may not.
+Newer stuff follows these. Older files might not.
 
-- **GTM JavaScript is ES5.** No arrow functions, `let`, `const`, template literals or async code. GTM rejects them in Custom JavaScript variables and Custom HTML tags.
-- **Naming:** dataLayer keys in camelCase (`userType`), GA4 event and parameter names in snake_case (`file_download`).
-- **Debug with GTM Preview** and `console.log` gated on `{{Debug Mode}}`. No `alert()`.
-- **Return `undefined`, not `''`,** when a variable has nothing to report. An empty string shows up in GA4 as a real value, separate from `(not set)`.
-- **Code is commented** so someone who didn't write it can follow it.
+- **ES5 only.** No arrow functions, `let`, `const`, template literals or async. GTM will yell at you.
+- **camelCase in the dataLayer** (`userType`), **snake_case in GA4** (`file_download`).
+- **Debug with GTM Preview,** and only `console.log` when `{{Debug Mode}}` is on. Never `alert()`.
+- **Return `undefined`, not `''`,** when there's nothing to send. An empty string shows up in GA4 as its own value instead of `(not set)`.
+- **Comment everything,** so the next person (or me in two years) can follow it.
 
-## Universal Analytics files
+## About the Universal Analytics stuff
 
-Google turned off Universal Analytics in 2024. Files that use `ga()`, `_gaq`, `analytics.js` or Enhanced Ecommerce (`ecommerce.purchase.actionField`) are kept for reference: the page-scraping and platform logic still applies, but the tag and dataLayer format need updating to GA4 before reuse.
+Google turned off Universal Analytics in 2024. If a file uses `ga()`, `_gaq`, `analytics.js` or `ecommerce.purchase.actionField`, it's UA. The logic for scraping the page or the platform usually still works; the tag and dataLayer format need updating to GA4 before you reuse it.

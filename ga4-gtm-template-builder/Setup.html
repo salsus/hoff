@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body { font: 14px/1.45 Arial, sans-serif; color: #202124; margin: 0 4px; }
+    label { display: block; font-weight: bold; margin: 16px 0 4px; }
+    input[type=text], select { width: 100%; box-sizing: border-box; padding: 8px; font-size: 14px; }
+    .hint { color: #5f6368; font-size: 12px; margin: 4px 0 0; }
+    hr { border: 0; border-top: 1px solid #dadce0; margin: 22px 0 4px; }
+    button { margin-top: 18px; padding: 9px 18px; font-size: 14px; cursor: pointer; }
+    /* Messages show right next to the button that was pressed, not at the bottom. */
+    .status { margin-top: 10px; padding: 8px 10px; border-radius: 4px; white-space: pre-wrap; }
+    .status:empty { display: none; }
+    .status.busy { background: #f1f3f4; color: #202124; }
+    .status.ok { background: #e6f4ea; color: #137333; font-weight: bold; }
+    .status.error { background: #fce8e6; color: #b3261e; }
+    button.done { background: #137333; color: #fff; border: 1px solid #137333; }
+  </style>
+</head>
+<body>
+  <div id="loadStatus" class="status" role="status"></div>
+
+  <label for="organization">Organization name</label>
+  <input type="text" id="organization">
+
+  <label for="property">GA4 property</label>
+  <input type="text" id="property" list="properties" placeholder="Loading..." autocomplete="off">
+  <datalist id="properties"></datalist>
+  <p class="hint">Type part of the name or the property ID, then pick it from the list.</p>
+
+  <label for="account">GTM account</label>
+  <select id="account"><option value="">Loading...</option></select>
+
+  <label for="container">GTM container</label>
+  <select id="container"><option value="">Pick an account first</option></select>
+  <p class="hint">The published (live) version is read. Nothing in GTM or GA4 is changed.</p>
+
+  <button id="save">Save</button>
+  <div id="saveStatus" class="status" role="status"></div>
+
+  <hr>
+  <label for="file">No GTM access? Use an exported container file</label>
+  <input type="file" id="file" accept=".json,application/json">
+  <p class="hint">GTM &gt; Admin &gt; Export Container. Save your choices above first. This fills the GTM tabs right away.</p>
+  <button id="upload">Fill from file</button>
+  <div id="uploadStatus" class="status" role="status"></div>
+
+  <script>
+    var properties = {};   // "Name (ID) - Account" -> property details
+    var saved = {};
+    function el(id) { return document.getElementById(id); }
+    // say('saveStatus', 'Saved.', 'ok') shows a message under that button and
+    // scrolls it into view. kind is 'busy', 'ok' or 'error'.
+    function say(where, text, kind) {
+      var box = el(where);
+      box.textContent = text;
+      box.className = 'status ' + (kind || 'busy');
+      if (text) box.scrollIntoView({block: 'nearest'});
+    }
+    // Shows a problem under the button that was pressed (or at the top while loading).
+    function failAt(where) {
+      return function (error) {
+        el('save').disabled = el('upload').disabled = false;
+        el('save').textContent = 'Save';
+        say(where, error.message, 'error');
+      };
+    }
+    var fail = failAt('loadStatus');
+    function propertyLabel(p) { return p.name + ' (' + p.id + ') - ' + p.accountName; }
+
+    // Fills a dropdown. textContent is used so names can never run as HTML.
+    function fillSelect(select, first, items, value) {
+      select.textContent = '';
+      [{path: '', name: first}].concat(items).forEach(function (item) {
+        var option = document.createElement('option');
+        option.value = item.path;
+        option.textContent = item.name + (item.publicId ? ' (' + item.publicId + ')' : '');
+        option.setAttribute('data-public-id', item.publicId || '');
+        select.appendChild(option);
+      });
+      select.value = value || '';
+    }
+
+    function loadContainers(selected) {
+      var account = el('account').value;
+      if (!account) { fillSelect(el('container'), 'Pick an account first', []); return; }
+      fillSelect(el('container'), 'Loading...', []);
+      google.script.run.withFailureHandler(fail).withSuccessHandler(function (list) {
+        if (el('account').value !== account) return; // a different account was picked since
+        fillSelect(el('container'), 'Pick a container', list, selected);
+      }).getContainers(account);
+    }
+
+    google.script.run.withFailureHandler(fail).withSuccessHandler(function (data) {
+      saved = data.saved || {};
+      data.properties.forEach(function (p) {
+        properties[propertyLabel(p)] = p;
+        var option = document.createElement('option');
+        option.value = propertyLabel(p);
+        el('properties').appendChild(option);
+        if (p.id === saved.propertyId) el('property').value = propertyLabel(p);
+      });
+      el('property').placeholder = 'Start typing...';
+      el('organization').value = saved.orgName || '';
+      fillSelect(el('account'), 'Pick an account', data.accounts, saved.accountPath);
+      loadContainers(saved.containerPath);
+      if (data.errors.length) say('loadStatus', data.errors.join('\n'), 'error');
+    }).getSetupData();
+
+    el('account').addEventListener('change', function () { loadContainers(); });
+
+    // Change anything after saving and the button goes back to Save, so a green
+    // "Saved" always means what you see is what is saved.
+    ['organization', 'property', 'account', 'container'].forEach(function (id) {
+      ['input', 'change'].forEach(function (type) {
+        el(id).addEventListener(type, function () {
+          if (el('save').className !== 'done') return;
+          el('save').textContent = 'Save';
+          el('save').className = '';
+          say('saveStatus', '');
+        });
+      });
+    });
+
+    el('save').addEventListener('click', function () {
+      var typed = el('property').value.trim();
+      var p = properties[typed];
+      if (typed && !p) {
+        say('saveStatus', 'Pick the GA4 property from the list, so its ID is right.', 'error');
+        return;
+      }
+      var container = el('container');
+      var picked = container.options[container.selectedIndex];
+      el('save').disabled = true;
+      el('save').textContent = 'Saving...';
+      say('saveStatus', 'Saving...', 'busy');
+      google.script.run.withFailureHandler(failAt('saveStatus')).withSuccessHandler(function () {
+        el('save').disabled = false;
+        // The button itself turns green, so the save is visible wherever you are looking.
+        el('save').textContent = 'Saved \u2713';
+        el('save').className = 'done';
+        var time = new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+        say('saveStatus', 'Saved at ' + time + ': ' +
+          (p ? p.name : 'no GA4 property') + ' and ' +
+          (container.value ? picked.textContent : 'no GTM container') +
+          '. Close this window, then use Config Template > 2. Fill everything.', 'ok');
+      }).saveSetup({
+        orgName: el('organization').value.trim(),
+        accountId: p ? p.accountId : '', propertyId: p ? p.id : '', propertyName: p ? p.name : '',
+        accountPath: el('account').value, containerPath: container.value,
+        containerPublicId: container.value ? picked.getAttribute('data-public-id') : ''
+      });
+    });
+
+    el('upload').addEventListener('click', function () {
+      var file = el('file').files[0];
+      if (!file) { say('uploadStatus', 'Choose the exported JSON file first.', 'error'); return; }
+      el('upload').disabled = true;
+      say('uploadStatus', 'Filling... this can take a minute.', 'busy');
+      var reader = new FileReader();
+      reader.onload = function () {
+        google.script.run.withFailureHandler(failAt('uploadStatus')).withSuccessHandler(function (messages) {
+          el('upload').disabled = false;
+          say('uploadStatus', 'Done.\n' + messages.join('\n'), 'ok');
+        }).fillFromExport(reader.result);
+      };
+      reader.onerror = function () { failAt('uploadStatus')(new Error('The file could not be read.')); };
+      reader.readAsText(file);
+    });
+  </script>
+</body>
+</html>

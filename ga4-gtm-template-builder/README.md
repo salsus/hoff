@@ -21,7 +21,7 @@ It is **read-only** against GA4 and GTM. The only thing it changes is the spread
 | Analytics Admin API | TOC, GA4, Key Events, Audiences, Custom Parameters |
 | Analytics Data API | Key event counts (last 7 days), hostnames, Unassigned traffic, item parameters, example values (last 90 days) |
 
-No GTM access? Export the container (GTM > Admin > Export Container) and upload the JSON in the Set up window. That fills the GTM-based tabs.
+No GTM access? Ask someone who has it for a container export (GTM > Admin > Export Container), then upload the JSON in the Set up window. That fills the GTM-based tabs.
 
 ## Install in a copy of the template
 

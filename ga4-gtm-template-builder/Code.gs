@@ -29,12 +29,33 @@
  * HOW TO SEE WHEN DATA WAS PULLED
  *   Each tab has a "Last filled" line near the top with the dates it covers. The
  *   TOC tab lists the same thing for every tab, and the Fill Log keeps the history.
+ *
+ * VERSION
+ *   See VERSION in section 1. Code.gs and Setup.html share one version number,
+ *   and CHANGELOG.md in GitHub (salsus/hoff, ga4-gtm-template-builder/) says
+ *   what changed in each one.
  */
 
 
 /* ==========================================================================
  * 1. SETTINGS
  * ======================================================================== */
+
+/**
+ * Version of the Template Builder. Setup.html has the same number in
+ * SETUP_VERSION; the Set up window warns when the two don't match, e.g. when
+ * a new Code.gs was pasted in but the old Setup.html was left behind.
+ *
+ * When you change either file, raise the number in BOTH files and add a line
+ * to CHANGELOG.md:
+ *   1.0.1 -> 1.0.2  a fix; the sheet fills the same, only more correctly
+ *   1.0.1 -> 1.1.0  something new, e.g. a new menu item or a new column filled
+ *   1.0.1 -> 2.0.0  a template copy has to change for it to keep working,
+ *                   e.g. a tab or heading the script looks for was renamed
+ * The version is shown in the Set up window and at the top of every fill
+ * message and Fill Log row, so you can tell which code filled a sheet.
+ */
+const VERSION = '1.1.0';
 
 /** Tab names. If you rename a tab in the template, change it here too. */
 const TABS = {
@@ -311,7 +332,10 @@ function showSetup() {
  * for the dropdowns. A missing permission on one side does not block the other.
  */
 function getSetupData() {
-  const out = {saved: getConfig_(), properties: [], accounts: [], errors: []};
+  const out = {
+    version: VERSION, // compared with SETUP_VERSION in Setup.html
+    saved: getConfig_(), properties: [], accounts: [], errors: []
+  };
   try {
     out.properties = listAllPages_(
       options => AnalyticsAdmin.AccountSummaries.list(options), 'accountSummaries')
@@ -552,11 +576,12 @@ function run_(what, uploaded) {
     }
     if ((gtm || definitions) && !what.tab) step(TABS.toc, () => fillToc_(config, gtm));
     step('Last filled dates', () => writeStamps_(stamps));
-    writeLog_(messages);
+    // The version goes first, so the alert and the Fill Log say which code ran.
+    writeLog_(['Template Builder ' + VERSION].concat(messages));
   } finally {
     lock.releaseLock();
   }
-  return messages.length ? messages : ['Nothing to fill.'];
+  return ['Template Builder ' + VERSION].concat(messages.length ? messages : ['Nothing to fill.']);
 }
 
 /**

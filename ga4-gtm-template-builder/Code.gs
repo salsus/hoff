@@ -1028,7 +1028,7 @@ function listAllPages_(call, field, noPageSize) {
  * 6. FILLING THE TABS
  * ======================================================================== */
 
-/** TOC: the identifiers block, plus the client name at the top. */
+/** TOC: the identifiers block, plus the organization name at the top. */
 function fillToc_(config, gtm) {
   const sheet = getTab_(TABS.toc);
   const values = {
@@ -1048,7 +1048,10 @@ function fillToc_(config, gtm) {
       (s.iosAppStreamData && s.iosAppStreamData.firebaseAppId) || '').join('\n');
     values['Stream'] = streams.map(s => s.displayName).join('\n');
   }
-  if (config.clientName) sheet.getRange('A1').setValue(safe_(config.clientName));
+  // Organization name from Set up. Copies set up before the switch from "client"
+  // to "organization" saved it as clientName, so that still works too.
+  const orgName = config.orgName || config.clientName;
+  if (orgName) sheet.getRange('A1').setValue(safe_(orgName));
   const labels = sheet.getRange(1, 1, sheet.getLastRow(), 1).getValues();
   labels.forEach((row, i) => {
     const value = values[String(row[0]).trim()];
@@ -2368,10 +2371,6 @@ function mergeRows_(sheet, o) {
 }
 
 /**
- * Writes scattered cells with as few calls as possible, by joining cells that
- * sit under each other in one column. Cells not listed are never touched.
- */
-/**
  * Where the template's columns are in this copy, found by their headings.
  * names: the template's headings in order; '' for a column without one (the
  * check box), which is taken to sit right after the column before it.
@@ -2389,6 +2388,10 @@ function columnsByHeading_(sheet, row, names) {
   return map;
 }
 
+/**
+ * Writes scattered cells with as few calls as possible, by joining cells that
+ * sit under each other in one column. Cells not listed are never touched.
+ */
 function writeCells_(sheet, writes) {
   const columns = {};
   writes.forEach(w => Object.keys(w.values).forEach(c => {

@@ -8,6 +8,7 @@
  *
  *   Tag Manager API     -> GTM, Events, eCommerce, Consent, Custom Parameters
  *   Analytics Admin API -> TOC, GA4, Key Events, Audiences, Custom Parameters
+ *                          (custom dimensions, custom metrics, calculated metrics)
  *   Analytics Data API  -> key event counts, hostnames, Unassigned traffic, item data
  *
  * HOW THIS FILE IS ORGANIZED
@@ -25,6 +26,10 @@
  *   - Every other tab is matched row by row (by tag name, event name, audience
  *     ID and so on). Only the columns listed in that tab's function are written.
  *     Notes, recommendations and checkboxes are left alone.
+ *   - On the Events and Custom Parameters tabs, columns are found by their
+ *     headings, so copies made before version 1.2.0 (one Events header, "Parameter
+ *     Type (CD/CM)", "Data Source") and newer copies (three Events sections, "Type",
+ *     "Sent From", "Value From") both fill. See EVENTS_LAYOUT and eventSections_.
  *
  * HOW TO SEE WHEN DATA WAS PULLED
  *   Each tab has a "Last filled" line near the top with the dates it covers. The
@@ -55,7 +60,7 @@
  * The version is shown in the Set up window and at the top of every fill
  * message and Fill Log row, so you can tell which code filled a sheet.
  */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 /** Tab names. If you rename a tab in the template, change it here too. */
 const TABS = {
@@ -91,13 +96,32 @@ const STAMP_CELLS = {
 };
 
 /**
- * The template's column headings on the Events and Key Events tabs. The script
- * finds each column by its heading, so you can add your own columns, such as
- * Event Categorization, anywhere. Renaming one of these headings stops it being filled.
+ * The template's column headings on the Events, Key Events and Custom Parameters
+ * tabs. The script finds each column by its heading, so you can add your own
+ * columns, such as Event Categorization, anywhere. Renaming one of these headings
+ * stops it being filled.
+ *
+ * A list in place of one heading means any of those names, newest first. That is
+ * how copies made before version 1.2.0 still fill: they say "Parameter Type (CD/CM)"
+ * where newer copies say "Type", and they have no Sent From or Value From column.
+ * A heading a copy doesn't have is simply not filled.
+ *
+ * The numbers the fill functions use are places in these lists, counted from 1.
+ * Example: on the Events tab, 7 is Value From and 13 is GTM Tag Name, wherever
+ * those columns are in the copy.
  */
-const EVENTS_LAYOUT = ['S.No', '', 'Event Name', 'Parameter Key', 'Parameter Value',
-  'Parameter Type (CD/CM)', 'Scope', 'Configuration', 'Notes / Questions', 'GTM Trigger',
-  'GTM Tag Name', 'URL to test event', 'QA findings'];
+const EVENTS_LAYOUT = [
+  'S.No', '', ['Event Name', 'Setting Name'], 'Sent From', 'Parameter Key',
+  'Parameter Value', 'Value From', ['Type', 'Parameter Type (CD/CM)'], 'Scope',
+  'Configuration', 'Notes / Questions', 'GTM Trigger', 'GTM Tag Name',
+  'URL to test event', 'QA findings'
+];
+/** Both tables on the Custom Parameters tab: the defaults (numbered 0) and the custom list. */
+const PARAMS_LAYOUT = [
+  'S.No', 'Parameter Key', 'Sent From', ['Parameter Value', 'Example values'],
+  ['Value From', 'Data Source'], ['Type', 'Parameter Type (CD/CM)'], 'Scope',
+  'Sent With (events)', 'GTM Tag Name', 'Notes'
+];
 const KEY_EVENTS_LAYOUT = ['S.No', '', 'Key Event Name', 'Key Events Over Last 7 Days',
   'Counting Method', 'Description / Notes', 'Action', 'GTM Trigger', 'GTM Tag Name'];
 
@@ -290,6 +314,34 @@ const NOT_REPORTABLE = "This can't be reported on today";
 const NOT_SENT = 'Registered in GA4, but no active GTM tag sends it';
 const ITEM_ONLY = 'Default only inside the items array; GTM sends it with the event';
 const DUPLICATE = 'Also a default in GA4, so the custom one may not be needed';
+
+/**
+ * How a parameter is set up in GA4, in the words of the Type column (1.2.0 on).
+ * Copies whose heading still says "Parameter Type (CD/CM)" keep the short codes
+ * (CD, CM, "CD / default", "not registered"), so their wording doesn't change.
+ */
+const TYPE_WORDS = {
+  CD: 'Custom dimension', CM: 'Custom metric', calculated: 'Calculated metric',
+  defaultDimension: 'Default dimension', defaultMetric: 'Default metric',
+  tagSetting: 'Tag setting', notRegistered: 'Not registered'
+};
+
+/** Older wording on the Custom Parameters default rows -> the Type words. */
+const OLD_TYPES = {
+  'default CD': 'Default dimension', 'default CM': 'Default metric',
+  'collected, needs CD': 'Collected, needs custom dimension',
+  'needs CD': 'Needs custom dimension'
+};
+
+/** GA4 defaults that are metrics, not dimensions, when sent with an event. */
+const DEFAULT_METRICS = ['engagement_time_msec', 'value', 'shipping', 'tax'];
+
+/**
+ * What Sent From says on rows this script fills from GTM. Existing text in the
+ * cell, e.g. "GTM and App" typed by hand, is kept. Version 1.3.0 will work out
+ * App only, GTM and App and No known source from GA4's own data.
+ */
+const SENT_FROM_GTM = 'GTM only';
 
 
 /* ==========================================================================
@@ -678,6 +730,15 @@ function readContainer_(version) {
     }
   });
 
+  // Data Layer Variables, and the dataLayer key each one reads, so Value From can
+  // say e.g. "{{dlv - form_name}} (dataLayer: formName)".
+  const dataLayerKeys = {};
+  (version.variable || []).forEach(v => {
+    if (v.type !== 'v') return;
+    const key = readParameters_(v.parameter).text.name;
+    if (key) dataLayerKeys['{{' + v.name + '}}'] = key;
+  });
+
   // Custom template tags show as cvt_280148_700. Keep their readable names.
   const templates = {};
   const templateConsent = {};
@@ -756,8 +817,11 @@ function readContainer_(version) {
       googleTags.push(entry);
     }
     if (tag.paused === true) return;
-    all.table.forEach(x => addParameter_(params, x, 'EVENT', tag.name));
-    all.user.forEach(x => addParameter_(params, x, 'USER', tag.name));
+    // Which event a parameter goes out with, for Sent With (events) on the Custom
+    // Parameters tab. The Google tag's parameters go with every event.
+    const sentWith = tag.type === 'gaawe' ? (p.text.eventName || '') : 'all events';
+    all.table.forEach(x => addParameter_(params, x, 'EVENT', tag.name, sentWith));
+    all.user.forEach(x => addParameter_(params, x, 'USER', tag.name, sentWith));
     // Parameters that come from a settings variable say so, in the same words as
     // the Config rows on the Events tab, e.g. "Shared settings: {{GCS - Link Clicks}}".
     variables.forEach(name => {
@@ -774,6 +838,7 @@ function readContainer_(version) {
     events: events,
     googleTags: googleTags,
     sharedSettings: settingsVariables,
+    dataLayerKeys: dataLayerKeys,
     params: params,
     templates: templates,
     consent: consent
@@ -786,15 +851,16 @@ function addMissing_(pairs, more) {
   return pairs.concat(more.filter(x => names.indexOf(x[0]) === -1));
 }
 
-/** Remembers which tags send a parameter, and with what values. */
-function addParameter_(params, pair, scope, tagName) {
+/** Remembers which tags send a parameter, with which events, and with what values. */
+function addParameter_(params, pair, scope, tagName, eventName) {
   const key = pair[0];
   if (!Object.prototype.hasOwnProperty.call(params, key)) {
-    params[key] = {scopes: [], values: [], tags: [], shared: []};
+    params[key] = {scopes: [], values: [], tags: [], shared: [], events: []};
   }
   addOnce_(params[key].scopes, scope);
   addOnce_(params[key].values, pair[1]);
   addOnce_(params[key].tags, tagName);
+  if (eventName) addOnce_(params[key].events, eventName);
 }
 
 /**
@@ -1294,43 +1360,64 @@ function fillKeyEvents_(propertyId, gtm, counts, period) {
 }
 
 /**
- * Events. Matched on the tag name (column K). Two kinds of rows:
- *   "Config" rows at the top: each Google tag, then each shared settings
- *     variable. These hold what is sent with every event, listed once.
+ * Events. Matched on the tag name (GTM Tag Name column). Two kinds of rows:
+ *   "Config" rows: each Google tag, then each shared settings variable. These
+ *     hold what is sent with every event, listed once.
  *   One numbered row per active GA4 event tag, with only its own parameters. A
- *     last line points to the shared settings, e.g. "+ shared settings".
- * Writes: event, parameters, values, type, scope, trigger, tag name.
- *         Configuration is written on Config rows only.
- * Keeps:  check box, Configuration, Notes / Questions, URL, QA findings.
+ *     last line points to the shared settings, e.g. "Event Settings: {{GES}}".
+ *
+ * Where those rows go depends on the copy (see eventSections_):
+ *   1.2.0 layout  Config rows in the Settings section, event rows in the Custom
+ *                 events section. The Built-in events section is never touched.
+ *   older layout  Config rows at the top, event rows under them, both above the
+ *                 first "Built-in" row.
+ *
+ * Writes: event, Sent From, parameters, values or Value From, type, scope,
+ *         trigger, tag name. Configuration is written on Config rows only.
+ * Keeps:  check box, Parameter Value (in copies with Value From), Configuration
+ *         you rewrote, Notes / Questions, URL, QA findings.
  */
 function fillEvents_(gtm, definitions) {
   const sheet = getTab_(TABS.events);
-  const standard = standardParams_();
+  const known = standardParams_();
   const active = gtm.events.filter(e => !e.paused);
-  const header = findRow_(sheet, 1, 'S.No');
+  let sections = eventSections_(sheet);
 
-  // Columns D to G, one line per parameter, so the lines match up across cells.
-  const describe = (entry, showVariables) => {
+  // Columns D to I, one line per parameter, so the lines match up across cells.
+  // style says what this copy's header row has (see headerStyle_).
+  const describe = (entry, showVariables, style) => {
     const lines = entry.table
-      .map(x => [x[0], x[1]].concat(describeType_(x[0], 'EVENT', definitions, standard)))
+      .map(x => [x[0], x[1]].concat(describeType_(x[0], 'EVENT', definitions, known, style.words)))
       .concat(entry.user.map(x => [x[0] + ' (user property)', x[1]]
-        .concat(describeType_(x[0], 'USER', definitions, standard))));
+        .concat(describeType_(x[0], 'USER', definitions, known, style.words))));
     if (showVariables) {
-      // Same wording as the Config rows and the Custom Parameters tab.
+      // Same wording as the Config rows and the Custom Parameters tab. The true
+      // at the end marks the line as a shared settings variable for Value From.
       entry.variables.forEach(v => lines.push([
         (entry.isGoogleTag && v === entry.configVariable ? 'Config Settings: ' : 'Event Settings: ') + v,
-        v, 'see Config rows', '-']));
+        v, 'see Config rows', '-', true]));
     }
     const column = n => lines.map(l => l[n]).join('\n');
-    return {
-      4: column(0), 5: column(1),
+    const out = {
+      5: column(0),
       // Without GA4 access the type is unknown, so what is there stays.
-      6: definitions ? column(2) : undefined,
-      7: definitions ? column(3) : undefined
+      8: definitions ? column(2) : undefined,
+      9: definitions ? column(3) : undefined
     };
+    if (style.valueFrom) {
+      // 1.2.0 layout: where each value comes from goes in Value From, and
+      // Parameter Value is left for the example values you type in.
+      out[7] = lines.map(l => valueFrom_(l[1], gtm.dataLayerKeys, l[4])).join('\n');
+    } else {
+      out[6] = column(1);
+    }
+    return out;
   };
+  // Sent From: filled when blank, kept when you typed something else in.
+  const sentFrom = current => current.trim() ? current : SENT_FROM_GTM;
 
   // --- Config rows ---
+  const settingsStyle = headerStyle_(sheet, sections.settingsHeader);
   const tags = gtm.googleTags.filter(t => !t.paused);
   // Your own wording is kept, e.g. "Shared settings: link clicks", as long as it
   // starts the same way. So is a Configuration note you rewrote.
@@ -1341,9 +1428,9 @@ function fillEvents_(gtm, definitions) {
     current === '' || ourConfiguration.test(current) ? value : current;
   const config = tags.map(t => ({
     key: t.tagName,
-    values: Object.assign(describe(Object.assign({isGoogleTag: true}, t), true), {
-      1: 'Config', 3: keepIfStarts('All events', 'All events (Google tag)'),
-      8: keepConfiguration('Sends to: ' + t.tagId), 10: t.triggers.join('\n'), 11: t.tagName
+    values: Object.assign(describe(Object.assign({isGoogleTag: true}, t), true, settingsStyle), {
+      1: 'Config', 3: keepIfStarts('All events', 'All events (Google tag)'), 4: sentFrom,
+      10: keepConfiguration('Sends to: ' + t.tagId), 12: t.triggers.join('\n'), 13: t.tagName
     })
   }));
   const onGoogleTag = v => tags.some(t => t.variables.indexOf(v) !== -1);
@@ -1354,56 +1441,145 @@ function fillEvents_(gtm, definitions) {
     const others = active.filter(e => e.variables.indexOf(v) === -1).map(e => e.tagName);
     config.push({
       key: v,
-      values: Object.assign(describe(gtm.sharedSettings[v], false), {
-        1: 'Config', 3: keepIfStarts('Shared settings', 'Shared settings'),
+      values: Object.assign(describe(gtm.sharedSettings[v], false, settingsStyle), {
+        1: 'Config', 3: keepIfStarts('Shared settings', 'Shared settings'), 4: sentFrom,
         // When only a few tags skip the shared settings it is often an oversight,
         // so name them.
-        8: keepConfiguration(users.length || !onGoogleTag(v)
+        10: keepConfiguration(users.length || !onGoogleTag(v)
           ? 'GTM variable, not a tag. Used by ' + users.length + ' of ' + active.length +
             ' active GA4 event tags' +
             (others.length && others.length < users.length ? '.\nNot used by: ' + shortList_(others) : '') + '.'
           : 'GTM variable, not a tag. Used by 0 of ' + active.length + ' active GA4 event tags. ' +
             'Only the Google tag uses it, so these values go out with every event sent after it.'),
-        11: v
+        13: v
       })
     });
   });
   if (config.length) {
     mergeRows_(sheet, {
-      first: header + 1, last: findRow_(sheet, 1, 'Built-in') - 1, width: 13,
-      layout: {row: header, names: EVENTS_LAYOUT},
-      keyColumn: 11, items: config, insertAtTop: true
+      first: sections.settingsHeader + 1, last: sections.settingsLast, width: 15,
+      layout: {row: sections.settingsHeader, names: EVENTS_LAYOUT},
+      keyColumn: 13, items: config, insertAtTop: true
     });
+    // New Config rows push everything below them down, so look again.
+    sections = eventSections_(sheet);
   }
 
-  // --- Event rows, which start below the Config rows ---
+  // --- Event rows ---
+  const eventsStyle = headerStyle_(sheet, sections.eventsHeader);
   const items = active.map(e => ({
     key: e.tagName,
-    values: Object.assign(describe(e, true), {
-      3: e.name, 10: e.triggers.join('\n'), 11: e.tagName
+    values: Object.assign(describe(e, true, eventsStyle), {
+      3: e.name, 4: sentFrom, 12: e.triggers.join('\n'), 13: e.tagName
     })
   })).sort((a, b) => a.values[3].localeCompare(b.values[3]));
-  const builtIn = findRow_(sheet, 1, 'Built-in');
-  const configRows = sheet.getRange(header + 1, 1, builtIn - header - 1, 1).getValues()
-    .filter(row => row[0] === 'Config').length;
   const note = mergeRows_(sheet, {
-    first: header + 1 + configRows, last: builtIn - 1, width: 13,
-    layout: {row: header, names: EVENTS_LAYOUT},
-    keyColumn: 11, items: items, goneLabel: 'not active in the container'
+    first: sections.eventsFirst, last: sections.eventsLast, width: 15,
+    layout: {row: sections.eventsHeader, names: EVENTS_LAYOUT},
+    keyColumn: 13, items: items, goneLabel: 'not active in the container'
   });
   const paused = gtm.events.length - active.length;
   return config.length + ' Config rows; events: ' + note +
     (paused ? '; ' + paused + ' paused GA4 tags left out (see GTM tab)' : '');
 }
 
-/** Says how a parameter is set up in GA4: [type, scope]. */
-function describeType_(name, scope, definitions, standard) {
+/**
+ * Where the parts of the Events tab are.
+ *
+ * 1.2.0 layout: three sections, each with its own "S.No" header row in column A:
+ *   Settings (Config rows), Built-in events, Custom events. Each section ends at
+ *   the title row of the next one, e.g. "Built-in events: GA4 collects these...".
+ * Older layout: one "S.No" header. Config rows come first, then the event rows,
+ *   both above the first "Built-in" in column A.
+ *
+ * @return {{newLayout: boolean, settingsHeader: number, settingsLast: number,
+ *     eventsHeader: number, eventsFirst: number, eventsLast: number}}
+ */
+function eventSections_(sheet) {
+  const last = Math.max(sheet.getLastRow(), 1);
+  const columnA = sheet.getRange(1, 1, last, 1).getValues().map(row => row[0]);
+  const headers = [];
+  columnA.forEach((v, i) => { if (String(v).trim() === 'S.No') headers.push(i + 1); });
+  if (!headers.length) {
+    throw new Error('Could not find "S.No" in column A. Was a heading renamed?');
+  }
+  if (headers.length >= 3) {
+    return {
+      newLayout: true,
+      settingsHeader: headers[0],
+      settingsLast: lastRowBeforeTitle_(columnA, headers[0] + 1, headers[1] - 1),
+      eventsHeader: headers[2],
+      eventsFirst: headers[2] + 1,
+      eventsLast: lastRowBeforeTitle_(columnA, headers[2] + 1, last)
+    };
+  }
+  const builtIn = findRow_(sheet, 1, 'Built-in');
+  const configRows = columnA.slice(headers[0], builtIn - 1).filter(v => v === 'Config').length;
+  return {
+    newLayout: false,
+    settingsHeader: headers[0],
+    settingsLast: builtIn - 1,
+    eventsHeader: headers[0],
+    eventsFirst: headers[0] + 1 + configRows,
+    eventsLast: builtIn - 1
+  };
+}
+
+/**
+ * The last row before a section title, between two rows (both included). A title
+ * is text in column A that isn't a row number, "Config" or "Built-in", e.g.
+ * "Built-in events: GA4 collects these on its own". With no title, the last row.
+ */
+function lastRowBeforeTitle_(columnA, from, to) {
+  for (let row = from; row <= to; row++) {
+    const v = columnA[row - 1];
+    const text = String(v).trim();
+    if (typeof v === 'string' && text !== '' && text !== 'Config' && text !== 'Built-in' &&
+        !/^\d+$/.test(text)) {
+      return Math.max(row - 1, from);
+    }
+  }
+  return Math.max(to, from);
+}
+
+/**
+ * Says where a value sent from GTM comes from, for the Value From column:
+ *   {{dlv - form_name}}   -> {{dlv - form_name}} (dataLayer: formName)
+ *   {{Click URL}}         -> {{Click URL}} (GTM variable)
+ *   {{GES - Default}}     -> {{GES - Default}} (shared settings variable)
+ *   Contact form          -> static GTM value
+ * A value that mixes text and variables, e.g. "{{Page Path}}?x", stays as it is.
+ */
+function valueFrom_(value, dataLayerKeys, isSettingsVariable) {
+  const text = String(value === undefined ? '' : value).trim();
+  if (isSettingsVariable) return text + ' (shared settings variable)';
+  if (text === '') return '';
+  if (text.indexOf('{{') === -1) return 'static GTM value';
+  const key = (dataLayerKeys || {})[text];
+  if (key) return text + ' (dataLayer: ' + key + ')';
+  return /^\{\{[^}]+\}\}$/.test(text) ? text + ' (GTM variable)' : text;
+}
+
+/**
+ * Says how a parameter is set up in GA4: [type, scope].
+ * words: true for copies whose heading says "Type" (spelled out, e.g. "Custom
+ * dimension"), false for older copies (CD, CM, "CD / default").
+ * known: from standardParams_(), which reads the Custom Parameters defaults.
+ */
+function describeType_(name, scope, definitions, known, words) {
   const found = definitions && definitions[name] &&
     definitions[name].filter(d => d.scope === scope)[0];
-  if (found) return [found.kind, readable_(found.scope)];
-  if (TAG_SETTINGS.indexOf(name) !== -1) return ['tag setting', '-'];
-  if (scope === 'EVENT' && standard[name]) return ['CD / default', 'Event'];
-  return ['not registered', '-'];
+  if (found) return [words ? TYPE_WORDS[found.kind] : found.kind, readable_(found.scope)];
+  if (TAG_SETTINGS.indexOf(name) !== -1) return [words ? TYPE_WORDS.tagSetting : 'tag setting', '-'];
+  if (scope === 'EVENT' && known.standard[name]) {
+    if (!words) return ['CD / default', 'Event'];
+    return [known.types[name] || (DEFAULT_METRICS.indexOf(name) !== -1
+      ? TYPE_WORDS.defaultMetric : TYPE_WORDS.defaultDimension), 'Event'];
+  }
+  // Collected by GA4 but not reportable without a definition, e.g. form_name.
+  // Say so in the same words as the Custom Parameters tab.
+  if (words && scope === 'EVENT' && known.types[name]) return [known.types[name], 'Event'];
+  return [words ? TYPE_WORDS.notRegistered : 'not registered', '-'];
 }
 
 /**
@@ -1803,23 +1979,37 @@ function fillItemParameters_(propertyId, definitions, period) {
 }
 
 /**
- * Custom Parameters. Compares what GTM sends with what GA4 has registered.
- * Matched on the parameter name (column B).
- * Writes: type, data source, tag names.
- * Example values and Notes are only written while blank or still holding this
- * script's own wording, so anything typed by hand stays.
+ * Custom Parameters. Compares what GTM sends with what GA4 has registered, and
+ * lists the property's calculated metrics. Matched on the Parameter Key column.
+ * The default rows (numbered 0) above the custom list are never written.
+ *
+ * Columns are found by their headings (PARAMS_LAYOUT), so this works in both
+ * layouts:
+ *   1.2.0 layout  Sent From, Parameter Value, Value From, Type, Scope,
+ *                 Sent With (events), GTM Tag Name, Notes
+ *   older layout  Example values, Parameter Type (CD/CM), Data Source, Notes,
+ *                 GTM Tag Name. The type then includes the scope: "CD (Event)".
+ *
+ * Writes: Sent From (when blank), Value From or Data Source, type, scope, Sent
+ *         With (events), tag names.
+ * Example values, Notes, Sent With and GTM Tag Name are only written while blank
+ * or still holding this script's own wording, so anything typed by hand stays.
  */
 function fillParameters_(gtm, definitions, propertyId, period) {
   const sheet = getTab_(TABS.params);
+  // The custom list starts under the second "S.No" heading on this tab.
+  const header = findRow_(sheet, 1, 'S.No', findRow_(sheet, 1, 'S.No') + 1);
+  const style = headerStyle_(sheet, header);
   const found = definitions && propertyId && period ?
     readExamples_(propertyId, definitions, period) : {values: {}, failed: [], skipped: 0};
+  const calculated = definitions && propertyId ? readCalculatedMetrics_(propertyId) : {list: [], failed: false};
   // Example values the script wrote last time, so it knows it may replace them.
   // Kept as short fingerprints: a document property holds at most 9 KB.
   const store = PropertiesService.getDocumentProperties();
   const storeKey = 'examples:' + SpreadsheetApp.getActive().getId();
   const written = JSON.parse(store.getProperty(storeKey) || '{}');
   const nextWritten = {};
-  const standard = standardParams_();
+  const standard = standardParams_().standard;
   const sent = gtm ? gtm.params : {};
   const registered = definitions || {};
   const has = (object, name) => Object.prototype.hasOwnProperty.call(object, name);
@@ -1828,9 +2018,9 @@ function fillParameters_(gtm, definitions, propertyId, period) {
     Object.keys(sent).filter(n => !has(registered, n) && !standard[n]));
   names.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 
-  // Column G lists the tags that send a parameter. "All GA4 event tags" when every
-  // active one does. Text you typed there yourself (anything that isn't a tag name
-  // or a shared settings line) is kept.
+  // GTM Tag Name lists the tags that send a parameter. "All GA4 event tags" when
+  // every active one does. Text you typed there yourself (anything that isn't a
+  // tag name or a shared settings line) is kept.
   const knownTags = Object.create(null);
   const eventTags = gtm ? gtm.events.filter(e => !e.paused).map(e => e.tagName) : [];
   if (gtm) gtm.events.concat(gtm.googleTags).forEach(t => { knownTags[t.tagName] = true; });
@@ -1842,15 +2032,34 @@ function fillParameters_(gtm, definitions, propertyId, period) {
   const isTagList = text => text.split('\n').every(line => line === '' || knownTags[line] ||
     /^Shared settings: /.test(line) || line === 'All GA4 event tags');
 
+  // Sent With (events) lists the events a parameter goes out with, e.g.
+  // "generate_lead, login", or "all events" when the Google tag sends it. Kept
+  // the same way: replaced only while it holds event names this script knows.
+  const knownEvents = Object.create(null);
+  if (gtm) gtm.events.forEach(e => { if (e.name) knownEvents[e.name] = true; });
+  const eventList = s => s.events.indexOf('all events') !== -1
+    ? 'all events' : s.events.slice().sort().join(', ');
+  const isEventList = text => text.split(/,\s*|\n/).every(x => x === '' || knownEvents[x] ||
+    x === 'all events');
+
   let missing = 0;
   let duplicates = 0;
   const items = names.map(name => {
     const s = has(sent, name) ? sent[name] : null;
     const r = has(registered, name) ? registered[name] : null;
     const itemScoped = r && r.every(d => d.scope === 'ITEM');
+    // Type and Scope. A copy with no Scope column gets it inside the type, as
+    // before: "CD (Event)". One line per registration, e.g. event and user scope.
     let type;
-    if (r) type = r.map(d => d.kind + ' (' + readable_(d.scope) + ')').join('\n');
-    else if (definitions) type = 'not registered';
+    let scope;
+    if (r) {
+      type = r.map(d => (style.words ? TYPE_WORDS[d.kind] : d.kind) +
+        (style.scope ? '' : ' (' + readable_(d.scope) + ')')).join('\n');
+      scope = r.map(d => readable_(d.scope)).join('\n');
+    } else if (definitions) {
+      type = style.words ? TYPE_WORDS.notRegistered : 'not registered';
+      scope = s ? s.scopes.map(readable_).join('\n') : undefined;
+    }
 
     let example = '';
     let notes = '';
@@ -1877,35 +2086,63 @@ function fillParameters_(gtm, definitions, propertyId, period) {
       }
       notes = lines.join('\n');
     }
+    // Value From (1.2.0) says where each value comes from, with the dataLayer key
+    // when GTM reads one. Data Source (older) keeps its shorter wording.
+    let source;
+    if (s && style.valueFrom) {
+      const lines = [];
+      s.values.forEach(v => addOnce_(lines, valueFrom_(v, gtm.dataLayerKeys)));
+      source = lines.join('\n');
+    } else if (s) {
+      source = describeSource_(s.values);
+    }
     const ownWords = [NOT_CONFIGURED, NOT_REPORTABLE, NOT_SENT, ITEM_ONLY, DUPLICATE, ''];
     const isOurs = text => text.split('\n').every(line => ownWords.indexOf(line) !== -1);
     return {
       key: name,
       values: {
         2: name,
+        3: s ? current => current.trim() ? current : SENT_FROM_GTM : undefined,
         // Replaced only when blank, our own wording, or what the script wrote last time.
-        3: current => {
+        4: current => {
           if (isOurs(current) || written[name] === fingerprint_(current)) return example;
           if (current === example) nextWritten[name] = fingerprint_(example);
           return current;
         },
-        4: type,
-        5: s ? describeSource_(s.values) : undefined,
-        6: current => isOurs(current) ? notes : current,
-        7: s ? current => isTagList(current) ? tagList(s) : current : undefined
+        5: source,
+        6: type,
+        7: scope,
+        8: s ? current => isEventList(current) ? eventList(s) : current : undefined,
+        9: s ? current => isTagList(current) ? tagList(s) : current : undefined,
+        10: current => isOurs(current) ? notes : current
       }
     };
   });
 
-  // The custom list starts under the second "S.No" heading on this tab.
-  const header = findRow_(sheet, 1, 'S.No', findRow_(sheet, 1, 'S.No') + 1);
+  // Calculated metrics: no parameter is sent, so Sent From and Sent With stay
+  // blank. The formula goes in Value From (Data Source in older copies).
+  calculated.list.forEach(m => {
+    items.push({
+      key: m.id,
+      values: {
+        2: m.id,
+        5: m.formula,
+        6: TYPE_WORDS.calculated,
+        7: '-',
+        10: current => current.trim() ? current : m.note
+      }
+    });
+  });
+
   const note = mergeRows_(sheet, {
-    first: header + 1, last: sheet.getLastRow(), width: 7,
+    first: header + 1, last: sheet.getLastRow(), width: 10,
+    layout: {row: header, names: PARAMS_LAYOUT},
     keyColumn: 2, items: items, renumber: true
   });
   store.setProperty(storeKey, JSON.stringify(nextWritten));
-  if (period && definitions) {
-    sheet.getRange(header, 3).setNote('Most common values in GA4, ' + period.text +
+  const exampleColumn = columnsByHeading_(sheet, header, PARAMS_LAYOUT)[4];
+  if (period && definitions && exampleColumn) {
+    sheet.getRange(header, exampleColumn).setNote('Most common values in GA4, ' + period.text +
       ', up to ' + MAX_EXAMPLES + ', without (not set). Email addresses and phone numbers ' +
       'are hidden. Registered custom dimensions only. Filled ' +
       formatDate_(new Date(), 'yyyy-MM-dd') + '.');
@@ -1914,8 +2151,40 @@ function fillParameters_(gtm, definitions, propertyId, period) {
     (period && definitions ? '; example values for ' + Object.keys(found.values).length +
       ' of the registered dimensions, ' + period.text : '') +
     (found.failed.length ? '; no example values for ' + shortList_(found.failed) : '') +
-    (found.skipped ? '; ' + found.skipped + ' not looked up (limit ' + MAX_EXAMPLE_LOOKUPS + ')' : '') + (missing ? '; ' + missing + ' sent by GTM but not registered in GA4' : '') +
-    (duplicates ? '; ' + duplicates + ' registered but already a GA4 default' : '');
+    (found.skipped ? '; ' + found.skipped + ' not looked up (limit ' + MAX_EXAMPLE_LOOKUPS + ')' : '') +
+    (missing ? '; ' + missing + ' sent by GTM but not registered in GA4' : '') +
+    (duplicates ? '; ' + duplicates + ' registered but already a GA4 default' : '') +
+    (calculated.list.length ? '; ' + calculated.list.length + ' calculated metrics' : '') +
+    (calculated.failed ? '; calculated metrics could not be read' : '');
+}
+
+/**
+ * The property's calculated metrics, e.g.
+ *   {id: 'revenue_per_user', formula: '{{totalRevenue}} / {{activeUsers}}',
+ *    note: 'Revenue per user. Use calcMetric:revenue_per_user in the Data API.'}
+ * A refusal (no access, or the API not offering it) leaves an empty list, so the
+ * rest of the tab still fills.
+ * @return {{list: !Array<{id: string, formula: string, note: string}>, failed: boolean}}
+ */
+function readCalculatedMetrics_(propertyId) {
+  try {
+    const list = listAllPages_(
+      o => AnalyticsAdmin.Properties.CalculatedMetrics.list('properties/' + propertyId, o),
+      'calculatedMetrics');
+    return {
+      failed: false,
+      list: list.map(m => ({
+        id: m.calculatedMetricId || String(m.name || '').split('/').pop(),
+        formula: m.formula || '',
+        note: [m.displayName, m.description,
+          'Use calcMetric:' + (m.calculatedMetricId || '') + ' in the Data API.']
+          .filter(Boolean).map(x => String(x).replace(/\.\s*$/, '')).join('. ') + '.'
+      })).filter(m => m.id)
+    };
+  } catch (e) {
+    console.warn('Calculated metrics: ' + e.message);
+    return {list: [], failed: true};
+  }
 }
 
 /**
@@ -1990,20 +2259,40 @@ function describeSource_(values) {
 }
 
 /**
- * Names that need no custom definition when sent with an event: the lists in
- * section 1, plus the default rows on the tab. Rows typed "collected, needs CD"
- * or "needs CD" are skipped, and so are rows with the scope Item.
+ * What the default rows (numbered 0) on the Custom Parameters tab say, plus the
+ * lists in section 1. Columns are found by heading, so both layouts work.
+ *
+ *   standard  names that need no custom definition when sent with an event.
+ *             Rows typed "collected, needs CD" or "Collected, needs custom
+ *             dimension" are left out, and so are rows with the scope Item.
+ *   types     each default row's Type in the spelled-out words, e.g.
+ *             {form_name: 'Collected, needs custom dimension'}, for the Events tab.
+ *
+ * @return {{standard: !Object<string, boolean>, types: !Object<string, string>}}
  */
 function standardParams_() {
-  const out = Object.create(null);
-  EVENT_DEFAULTS.concat(TAG_SETTINGS).forEach(name => { out[name] = true; });
+  const standard = Object.create(null);
+  const types = Object.create(null);
+  EVENT_DEFAULTS.concat(TAG_SETTINGS).forEach(name => { standard[name] = true; });
   const sheet = getTab_(TABS.params);
-  sheet.getRange(1, 1, sheet.getLastRow(), 5).getValues().forEach(row => {
-    if (row[0] === 0 && row[1] && /^default/i.test(row[3]) && row[4] !== 'Item') {
-      out[String(row[1]).split(' ')[0]] = true; // "visible (boolean)" -> "visible"
-    }
+  const header = findRow_(sheet, 1, 'S.No');
+  const column = columnsByHeading_(sheet, header, PARAMS_LAYOUT);
+  const keyColumn = column[2];
+  const typeColumn = column[6];
+  const scopeColumn = column[7];
+  if (!keyColumn || !typeColumn) return {standard: standard, types: types};
+  const rows = Math.max(sheet.getLastRow() - header, 1);
+  const width = Math.max(keyColumn, typeColumn, scopeColumn || 1);
+  sheet.getRange(header + 1, 1, rows, width).getValues().forEach(row => {
+    // The default rows are numbered 0. The number may be stored as text.
+    if (String(row[0]).trim() !== '0' || !row[keyColumn - 1]) return;
+    const name = String(row[keyColumn - 1]).split(' ')[0]; // "visible (boolean)" -> "visible"
+    const type = String(row[typeColumn - 1]).trim();
+    if (scopeColumn && String(row[scopeColumn - 1]).trim() === 'Item') return;
+    types[name] = OLD_TYPES[type] || type;
+    if (/^default/i.test(type)) standard[name] = true;
   });
-  return out;
+  return {standard: standard, types: types};
 }
 
 /**
@@ -2291,7 +2580,7 @@ function mergeRows_(sheet, o) {
   const map = o.layout ? columnsByHeading_(sheet, o.layout.row, o.layout.names) : null;
   const where = c => map ? map[c] || 0 : c;
   if (!where(o.keyColumn)) {
-    throw new Error('Could not find the "' + o.layout.names[o.keyColumn - 1] +
+    throw new Error('Could not find the "' + [].concat(o.layout.names[o.keyColumn - 1]).join('" or "') +
       '" heading in row ' + o.layout.row + '. Was it renamed?');
   }
   const width = map ? Math.max.apply(null, map.concat(o.width)) : o.width;
@@ -2398,19 +2687,46 @@ function mergeRows_(sheet, o) {
 /**
  * Where the template's columns are in this copy, found by their headings.
  * names: the template's headings in order; '' for a column without one (the
- * check box), which is taken to sit right after the column before it.
+ * check box), which is taken to sit right after the column before it. A list
+ * means any of those headings, e.g. ['Type', 'Parameter Type (CD/CM)'].
  * Example: a copy with "Event Categorization" added as column C gives
  *   ['S.No', '', 'Event Name'] -> [0, 1, 2, 4]   (index 0 is not used)
  */
 function columnsByHeading_(sheet, row, names) {
-  const headings = sheet.getRange(row, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]
-    .map(h => String(h).trim().toLowerCase());
+  const headings = headingsIn_(sheet, row);
   const map = [0];
   names.forEach((name, i) => {
-    if (name === '') map.push(map[i] ? map[i] + 1 : 0);
-    else map.push(headings.indexOf(name.toLowerCase()) + 1);
+    if (name === '') {
+      map.push(map[i] ? map[i] + 1 : 0);
+      return;
+    }
+    const found = [].concat(name).map(n => headings.indexOf(n.toLowerCase())).filter(x => x !== -1);
+    map.push(found.length ? found[0] + 1 : 0);
   });
   return map;
+}
+
+/** The headings in one row, trimmed and in lower case. */
+function headingsIn_(sheet, row) {
+  return sheet.getRange(row, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0]
+    .map(h => String(h).trim().toLowerCase());
+}
+
+/**
+ * Which version of a header row a copy has, so each fill writes the right way:
+ *   words      the heading says "Type": spell types out (Custom dimension)
+ *   valueFrom  there is a Value From column: variables go there
+ *   scope      there is a Scope column: scope is not added to the type
+ *   sentWith   there is a Sent With (events) column
+ */
+function headerStyle_(sheet, row) {
+  const headings = headingsIn_(sheet, row);
+  return {
+    words: headings.indexOf('type') !== -1,
+    valueFrom: headings.indexOf('value from') !== -1,
+    scope: headings.indexOf('scope') !== -1,
+    sentWith: headings.indexOf('sent with (events)') !== -1
+  };
 }
 
 /**

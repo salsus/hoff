@@ -9,6 +9,19 @@ Both files share one version number: `VERSION` in `Code.gs` and `SETUP_VERSION` 
 - **Minor** (1.1.0 to 1.2.0): something new, like a menu item or a newly filled column.
 - **Major** (1.1.0 to 2.0.0): a template copy has to change to keep working, like a renamed tab or heading the script looks for.
 
+## 1.2.0 (2026-12-28)
+
+Works with the new Events and Custom Parameters layouts in MASTER. Copies with the older layouts still fill exactly as before.
+
+- **Events:** finds the three sections (Settings, Built-in events, Custom events) by their "S.No" header rows. Config rows go in Settings and event tags in Custom events. The built-in rows are never touched, including the 0s in column B.
+- **Events:** accepts "Setting Name" as well as "Event Name", and "Type" as well as "Parameter Type (CD/CM)".
+- **Sent From** is filled with "GTM only" on rows that come from GTM, on both tabs. Anything else typed there, like "GTM and App", is kept.
+- **Value From** gets each value's source: the GTM variable, with its dataLayer key when it reads one (`{{dlv - form_name}} (dataLayer: formName)`), "static GTM value", or the shared settings variable. Parameter Value is left for your example values.
+- **Type** is spelled out in copies whose heading says "Type": Custom dimension, Custom metric, Calculated metric, Default dimension, Default metric, Collected, needs custom dimension, Not registered.
+- **Custom Parameters:** every column is found by its heading. Scope gets its own column, Sent With (events) lists the events a parameter goes out with, and GTM Tag Name lists the tags.
+- **Calculated metrics** from GA4 are listed in the custom section, with the formula in Value From.
+- The default rows (numbered 0) are read by heading too, so their Type wording works in either layout.
+
 ## 1.1.0 (2026-12-28)
 
 - Version numbers. The Set up window shows the version, and every fill message and Fill Log row starts with it.

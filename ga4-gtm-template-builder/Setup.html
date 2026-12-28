@@ -46,7 +46,11 @@
   <button id="upload">Fill from file</button>
   <div id="uploadStatus" class="status" role="status"></div>
 
+  <p class="hint" id="version"></p>
+
   <script>
+    // Must match VERSION in Code.gs. Raise both together; see the note there.
+    var SETUP_VERSION = '1.1.0';
     var properties = {};   // "Name (ID) - Account" -> property details
     var saved = {};
     function el(id) { return document.getElementById(id); }
@@ -105,6 +109,13 @@
       el('organization').value = saved.orgName || '';
       fillSelect(el('account'), 'Pick an account', data.accounts, saved.accountPath);
       loadContainers(saved.containerPath);
+      // An older Code.gs sends no version at all, so that counts as a mismatch too.
+      el('version').textContent = 'Template Builder ' + SETUP_VERSION;
+      if (data.version !== SETUP_VERSION) {
+        data.errors.unshift('Code.gs is version ' + (data.version || 'older than 1.1.0') +
+          ' but this window is version ' + SETUP_VERSION + '. Paste both files from ' +
+          'GitHub (salsus/hoff, ga4-gtm-template-builder) so they match.');
+      }
       if (data.errors.length) say('loadStatus', data.errors.join('\n'), 'error');
     }).getSetupData();
 

@@ -12,6 +12,7 @@ It is **read-only** against GA4 and GTM. The only thing it changes is the spread
 | `Code.gs` | The script: menu, fill logic, one function per tab. |
 | `Setup.html` | The Set up window: pick the GA4 property and GTM container, or upload a container export. |
 | `appsscript.json` | Manifest: advanced services, OAuth scopes, time zone. |
+| `CHANGELOG.md` | What changed in each version. |
 
 ## What fills what
 
@@ -33,6 +34,12 @@ No GTM access? Ask someone who has it for a container export (GTM > Admin > Expo
 6. Pick the property and container, Save, then run **2. Fill everything**.
 
 The advanced services (Tag Manager v2, Analytics Admin v1alpha, Analytics Data v1beta) are turned on by the manifest. If the editor complains, add them under **Services** with the same identifiers: `TagManager`, `AnalyticsAdmin`, `AnalyticsData`.
+
+## Versions
+
+`Code.gs` and `Setup.html` share one version number (`VERSION` and `SETUP_VERSION`). To see which version a sheet is running, open **1. Set up**: it's at the bottom of the window, and the window warns if the two files don't match. Each fill message and Fill Log row starts with it too.
+
+When you change either file, raise the number in both and add an entry to [CHANGELOG.md](CHANGELOG.md). After updating the script in a sheet, paste **both** files, even if only one changed.
 
 ## Menu
 

@@ -1,0 +1,21 @@
+{
+  "timeZone": "America/New_York",
+  "dependencies": {
+    "enabledAdvancedServices": [{
+      "userSymbol": "TagManager",
+      "serviceId": "tagmanager",
+      "version": "v2"
+    }, {
+      "userSymbol": "AnalyticsAdmin",
+      "serviceId": "analyticsadmin",
+      "version": "v1alpha"
+    }, {
+      "userSymbol": "AnalyticsData",
+      "serviceId": "analyticsdata",
+      "version": "v1beta"
+    }]
+  },
+  "exceptionLogging": "STACKDRIVER",
+  "oauthScopes": ["https://www.googleapis.com/auth/spreadsheets.currentonly", "https://www.googleapis.com/auth/script.container.ui", "https://www.googleapis.com/auth/analytics.readonly", "https://www.googleapis.com/auth/tagmanager.readonly"],
+  "runtimeVersion": "V8"
+}

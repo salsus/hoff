@@ -12,13 +12,14 @@ It is **read-only** against GA4 and GTM. The only thing it changes is the spread
 | `Code.gs` | The script: menu, fill logic, one function per tab. |
 | `Setup.html` | The Set up window: pick the GA4 property and GTM container, or upload a container export. |
 | `appsscript.json` | Manifest: advanced services, OAuth scopes, time zone. |
+| `CHANGELOG.md` | What changed in each version. |
 
 ## What fills what
 
 | Source | Tabs |
 |---|---|
 | Tag Manager API (live container version) | GTM, Events, eCommerce, Consent, Custom Parameters |
-| Analytics Admin API | TOC, GA4, Key Events, Audiences, Custom Parameters |
+| Analytics Admin API | TOC, GA4, Key Events, Audiences, Custom Parameters (including calculated metrics) |
 | Analytics Data API | Key event counts (last 7 days), hostnames, Unassigned traffic, item parameters, example values (last 90 days) |
 
 No GTM access? Ask someone who has it for a container export (GTM > Admin > Export Container), then upload the JSON in the Set up window. That fills the GTM-based tabs.
@@ -34,6 +35,12 @@ No GTM access? Ask someone who has it for a container export (GTM > Admin > Expo
 
 The advanced services (Tag Manager v2, Analytics Admin v1alpha, Analytics Data v1beta) are turned on by the manifest. If the editor complains, add them under **Services** with the same identifiers: `TagManager`, `AnalyticsAdmin`, `AnalyticsData`.
 
+## Versions
+
+`Code.gs` and `Setup.html` share one version number (`VERSION` and `SETUP_VERSION`). To see which version a sheet is running, open **1. Set up**: it's at the bottom of the window, and the window warns if the two files don't match. Each fill message and Fill Log row starts with it too.
+
+When you change either file, raise the number in both and add an entry to [CHANGELOG.md](CHANGELOG.md). After updating the script in a sheet, paste **both** files, even if only one changed.
+
 ## Menu
 
 - **1. Set up**: choose the GA4 property and GTM container. Choices are saved to this spreadsheet only; a copy made for another organization starts empty, so it can't be filled with the previous organization's data.
@@ -45,7 +52,8 @@ The advanced services (Tag Manager v2, Analytics Admin v1alpha, Analytics Data v
 - **GTM tab** is replaced on every run. The previous version is copied first to a dated tab, e.g. `GTM-2026-10-03` (once per day).
 - **Every other tab** is matched row by row on a key (tag name, event name, audience ID, parameter name). Only the columns listed in that tab's function are written. Notes, recommendations and check boxes stay.
 - Rows that no longer exist in GTM or GA4 are kept and listed in the run summary, not deleted.
-- Columns on Events and Key Events are found by their heading, so extra columns can be added anywhere. Renaming a template heading stops that column being filled.
+- Columns on Events, Key Events and Custom Parameters are found by their heading, so extra columns can be added anywhere. Renaming a template heading stops that column being filled.
+- The Events tab can have one header row (older copies) or three sections, Settings, Built-in events and Custom events, each with its own "S.No" header row (1.2.0 on). The built-in rows are never written.
 
 ## When the data was pulled
 

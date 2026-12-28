@@ -2525,4 +2525,4 @@ function addOnce_(list, value) {
 /** First ten names, then "and N more". */
 function shortList_(names) {
   return names.slice(0, 10).join(', ') + (names.length > 10 ? ', and ' + (names.length - 10) + ' more' : '');
-}
+}
